@@ -42,7 +42,8 @@ class TokenBucketTest {
     }
     @Test
     void shouldRejectZeroCapacity() {
-        assertThrows(IllegalArgumentException.class, () -> new TokenBucket(0, 1));
+        assertThrows(IllegalArgumentException.class,
+                () -> new TokenBucket(0, 1));
     }
     @Test
     void shouldRejectNegativeRefillRate() {
