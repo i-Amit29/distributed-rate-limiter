@@ -48,19 +48,26 @@ if tokens >= requested_tokens then
     allowed = 1
 end
 
--- 9. Save the updated bucket state
-redis.call(
-    'HSET',
-    bucket_key,
+-- Calculate the remaining whole tokens.
+local remaining_tokens = math.floor(tokens)
+
+-- Calculate retry time if the request was rejected.
+local retry_after_seconds = 0
+
+if allowed == 0 then
+    local tokens_needed = requested_tokens - tokens
+    retry_after_seconds = math.ceil(tokens_needed / refill_rate)
+end
+
+-- Save the updated bucket state.
+redis.call('HSET', bucket_key,
     'tokens', tokens,
     'last_refill_ms', last_refill_ms
 )
 
--- 10. Calculate a safe expiration time
+-- Expire the bucket after its full refill duration.
 local ttl_ms = math.ceil((capacity / refill_rate) * 1000)
-
--- 11. Set Redis key expiration
 redis.call('PEXPIRE', bucket_key, ttl_ms)
 
--- 12. Return the decision
-return allowed
+-- Return all three values to Java.
+return {allowed, remaining_tokens, retry_after_seconds}

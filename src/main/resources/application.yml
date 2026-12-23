@@ -1,0 +1,4 @@
+rate-limiter:
+  token-bucket:
+    capacity: 10
+    refill-rate-per-second: 1.0

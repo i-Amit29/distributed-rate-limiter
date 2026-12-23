@@ -1,5 +1,7 @@
 package com.ratelimiter.redis;
 
+import com.ratelimiter.model.RateLimitDecision;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -31,23 +33,34 @@ class RedisTokenBucketServiceIntegrationTest {
         String bucketKey = "test:rate-limiter:" + UUID.randomUUID();
 
         try {
-            // First request: should be allowed
-            assertTrue(redisTokenBucketService.allowRequest(
+            // First request: allowed, one token remains.
+            RateLimitDecision first = redisTokenBucketService.allowRequest(
                     bucketKey, 2, 0.000001, 1
-            ));
+            );
 
-            // Second request: should also be allowed
-            assertTrue(redisTokenBucketService.allowRequest(
-                    bucketKey, 2, 0.000001, 1
-            ));
+            assertTrue(first.allowed());
+            assertEquals(1, first.remainingTokens());
+            assertEquals(0, first.retryAfterSeconds());
 
-            // Third request: bucket is empty, so reject
-            assertFalse(redisTokenBucketService.allowRequest(
+            // Second request: allowed, bucket becomes empty.
+            RateLimitDecision second = redisTokenBucketService.allowRequest(
                     bucketKey, 2, 0.000001, 1
-            ));
+            );
+
+            assertTrue(second.allowed());
+            assertEquals(0, second.remainingTokens());
+            assertEquals(0, second.retryAfterSeconds());
+
+            // Third request: rejected, tokens are exhausted.
+            RateLimitDecision third = redisTokenBucketService.allowRequest(
+                    bucketKey, 2, 0.000001, 1
+            );
+
+            assertFalse(third.allowed());
+            assertEquals(0, third.remainingTokens());
+            assertTrue(third.retryAfterSeconds() > 0);
 
         } finally {
-            // Clean up test data from Redis
             redisTemplate.delete(bucketKey);
         }
     }
@@ -59,17 +72,22 @@ class RedisTokenBucketServiceIntegrationTest {
 
         try {
             // Consume both available tokens.
-            assertTrue(redisTokenBucketService.allowRequest(
+            RateLimitDecision initial = redisTokenBucketService.allowRequest(
                     bucketKey, 2, 1, 2
-            ));
+            );
+
+            assertTrue(initial.allowed());
+            assertEquals(0, initial.remainingTokens());
 
             // Wait long enough to regenerate at least one token.
             Thread.sleep(1200);
 
             // The bucket should now have at least one token.
-            assertTrue(redisTokenBucketService.allowRequest(
+            RateLimitDecision refilled = redisTokenBucketService.allowRequest(
                     bucketKey, 2, 1, 1
-            ));
+            );
+
+            assertTrue(refilled.allowed());
 
         } finally {
             redisTemplate.delete(bucketKey);
@@ -91,12 +109,12 @@ class RedisTokenBucketServiceIntegrationTest {
         CountDownLatch ready = new CountDownLatch(numberOfRequests);
         CountDownLatch start = new CountDownLatch(1);
 
-        List<Future<Boolean>> results = new ArrayList<>();
+        List<Future<RateLimitDecision>> results = new ArrayList<>();
 
         try {
             for (int i = 0; i < numberOfRequests; i++) {
 
-                Future<Boolean> result = executor.submit(() -> {
+                Future<RateLimitDecision> result = executor.submit(() -> {
                     ready.countDown();
 
                     start.await();
@@ -119,8 +137,8 @@ class RedisTokenBucketServiceIntegrationTest {
 
             int allowedRequests = 0;
 
-            for (Future<Boolean> result : results) {
-                if (result.get()) {
+            for (Future<RateLimitDecision> result : results) {
+                if (result.get().allowed()) {
                     allowedRequests++;
                 }
             }
@@ -144,10 +162,12 @@ class RedisTokenBucketServiceIntegrationTest {
         String bucketKey = "test:ttl:" + UUID.randomUUID();
 
         try {
-            // Execute the Token Bucket script through Java.
-            assertTrue(redisTokenBucketService.allowRequest(
-                    bucketKey, 60, 1, 1
-            ));
+            RateLimitDecision decision =
+                    redisTokenBucketService.allowRequest(
+                            bucketKey, 60, 1, 1
+                    );
+
+            assertTrue(decision.allowed());
 
             // Read the remaining TTL from Redis.
             Long ttl = redisTemplate.getExpire(
@@ -155,11 +175,9 @@ class RedisTokenBucketServiceIntegrationTest {
                     TimeUnit.MILLISECONDS
             );
 
-            // The bucket should have a positive TTL.
             assertNotNull(ttl);
             assertTrue(ttl > 0, "Bucket should have an expiration");
 
-            // The TTL should not exceed our configured 60 seconds.
             assertTrue(
                     ttl <= 60_000,
                     "Bucket TTL should not exceed 60 seconds"
