@@ -2,3 +2,7 @@ rate-limiter:
   token-bucket:
     capacity: 10
     refill-rate-per-second: 1.0
+
+  sliding-window:
+    max-requests: 5
+    window-ms: 60000
