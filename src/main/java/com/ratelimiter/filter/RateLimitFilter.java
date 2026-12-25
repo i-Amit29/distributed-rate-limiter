@@ -20,28 +20,40 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     private final RedisTokenBucketService redisTokenBucketService;
     private final TokenBucketProperties tokenBucketProperties;
+    private final ClientIpResolver clientIpResolver;
 
     public RateLimitFilter(
             RedisTokenBucketService redisTokenBucketService,
-            TokenBucketProperties tokenBucketProperties) {
+            TokenBucketProperties tokenBucketProperties,
+            ClientIpResolver clientIpResolver) {
 
         this.redisTokenBucketService = redisTokenBucketService;
         this.tokenBucketProperties = tokenBucketProperties;
+        this.clientIpResolver = clientIpResolver;
+    }
+
+    // Skip Token Bucket for Sliding Window API requests.
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+
+        return request.getRequestURI()
+                .startsWith("/api/sliding-window/");
     }
 
     @Override
-    protected boolean shouldNotFilter(HttpServletRequest request) {
-        return request.getRequestURI().startsWith("/api/sliding-window/");
-    }
     protected void doFilterInternal(
             HttpServletRequest request,
             HttpServletResponse response,
             FilterChain filterChain
     ) throws ServletException, IOException {
 
-        String clientIp = request.getRemoteAddr();
+        // 1. Resolve the actual client IP.
+        String clientIp = clientIpResolver.resolve(request);
+
+        // 2. Create the client's Redis bucket key.
         String bucketKey = "rate_limit:" + clientIp;
 
+        // 3. Check whether Redis allows the request.
         RateLimitDecision decision =
                 redisTokenBucketService.allowRequest(
                         bucketKey,
@@ -50,7 +62,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
                         1
                 );
 
-        // Tell the client its rate limit.
+        // 4. Return rate-limit information in HTTP headers.
         response.setHeader(
                 "X-RateLimit-Limit",
                 String.valueOf(tokenBucketProperties.getCapacity())
@@ -61,11 +73,17 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 String.valueOf(decision.remainingTokens())
         );
 
+        // 5. Allow or reject the request.
         if (decision.allowed()) {
+
             filterChain.doFilter(request, response);
 
         } else {
-            response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
+
+            response.setStatus(
+                    HttpStatus.TOO_MANY_REQUESTS.value()
+            );
+
             response.setContentType("application/json");
 
             response.setHeader(

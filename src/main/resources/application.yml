@@ -6,3 +6,7 @@ rate-limiter:
   sliding-window:
     max-requests: 5
     window-ms: 60000
+
+  trusted-proxies:
+    - "127.0.0.1"
+    - "::1"

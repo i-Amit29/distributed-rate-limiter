@@ -20,19 +20,23 @@ public class SlidingWindowRateLimitFilter extends OncePerRequestFilter {
 
     private final RedisSlidingWindowService slidingWindowService;
     private final SlidingWindowProperties slidingWindowProperties;
+    private final ClientIpResolver clientIpResolver;
 
     public SlidingWindowRateLimitFilter(
             RedisSlidingWindowService slidingWindowService,
-            SlidingWindowProperties slidingWindowProperties) {
+            SlidingWindowProperties slidingWindowProperties,
+            ClientIpResolver clientIpResolver) {
 
         this.slidingWindowService = slidingWindowService;
         this.slidingWindowProperties = slidingWindowProperties;
+        this.clientIpResolver = clientIpResolver;
     }
 
     // Run this filter only for Sliding Window API requests.
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !request.getRequestURI().startsWith("/api/sliding-window/");
+        return !request.getRequestURI()
+                .startsWith("/api/sliding-window/");
     }
 
     @Override
@@ -42,8 +46,8 @@ public class SlidingWindowRateLimitFilter extends OncePerRequestFilter {
             FilterChain filterChain
     ) throws ServletException, IOException {
 
-        // 1. Identify the client.
-        String clientIp = request.getRemoteAddr();
+        // 1. Resolve the actual client IP.
+        String clientIp = clientIpResolver.resolve(request);
 
         // 2. Create a separate Redis key for Sliding Window.
         String bucketKey = "rate_limit:sliding-window:" + clientIp;
@@ -56,10 +60,12 @@ public class SlidingWindowRateLimitFilter extends OncePerRequestFilter {
                         slidingWindowProperties.getWindowMs()
                 );
 
-        // 4. Return rate limit information.
+        // 4. Return rate-limit information.
         response.setHeader(
                 "X-RateLimit-Limit",
-                String.valueOf(slidingWindowProperties.getMaxRequests())
+                String.valueOf(
+                        slidingWindowProperties.getMaxRequests()
+                )
         );
 
         response.setHeader(
@@ -74,7 +80,10 @@ public class SlidingWindowRateLimitFilter extends OncePerRequestFilter {
 
         } else {
 
-            response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
+            response.setStatus(
+                    HttpStatus.TOO_MANY_REQUESTS.value()
+            );
+
             response.setContentType("application/json");
 
             response.setHeader(
