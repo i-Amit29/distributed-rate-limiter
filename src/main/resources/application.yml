@@ -10,3 +10,9 @@ rate-limiter:
   trusted-proxies:
     - "127.0.0.1"
     - "::1"
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus

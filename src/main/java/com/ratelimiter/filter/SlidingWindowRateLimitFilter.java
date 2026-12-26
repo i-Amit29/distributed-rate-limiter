@@ -1,6 +1,7 @@
 package com.ratelimiter.filter;
 
 import com.ratelimiter.config.SlidingWindowProperties;
+import com.ratelimiter.metrics.RateLimiterMetrics;
 import com.ratelimiter.model.SlidingWindowDecision;
 import com.ratelimiter.redis.RedisSlidingWindowService;
 
@@ -18,83 +19,79 @@ import java.io.IOException;
 @Component
 public class SlidingWindowRateLimitFilter extends OncePerRequestFilter {
 
-    private final RedisSlidingWindowService slidingWindowService;
+    private final RedisSlidingWindowService redisSlidingWindowService;
     private final SlidingWindowProperties slidingWindowProperties;
     private final ClientIpResolver clientIpResolver;
+    private final RateLimiterMetrics rateLimiterMetrics;
 
     public SlidingWindowRateLimitFilter(
-            RedisSlidingWindowService slidingWindowService,
+            RedisSlidingWindowService redisSlidingWindowService,
             SlidingWindowProperties slidingWindowProperties,
-            ClientIpResolver clientIpResolver) {
+            ClientIpResolver clientIpResolver,
+            RateLimiterMetrics rateLimiterMetrics) {
 
-        this.slidingWindowService = slidingWindowService;
+        this.redisSlidingWindowService = redisSlidingWindowService;
         this.slidingWindowProperties = slidingWindowProperties;
         this.clientIpResolver = clientIpResolver;
+        this.rateLimiterMetrics = rateLimiterMetrics;
     }
 
-    // Run this filter only for Sliding Window API requests.
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !request.getRequestURI()
-                .startsWith("/api/sliding-window/");
+        return !request.getRequestURI().startsWith("/api/sliding-window/");
     }
 
     @Override
     protected void doFilterInternal(
             HttpServletRequest request,
             HttpServletResponse response,
-            FilterChain filterChain
-    ) throws ServletException, IOException {
+            FilterChain filterChain)
+            throws ServletException, IOException {
 
-        // 1. Resolve the actual client IP.
+        // Resolve the client IP using trusted proxy configuration.
         String clientIp = clientIpResolver.resolve(request);
 
-        // 2. Create a separate Redis key for Sliding Window.
-        String bucketKey = "rate_limit:sliding-window:" + clientIp;
+        // Create a separate Redis key for Sliding Window.
+        String key = "rate_limit:sliding-window:" + clientIp;
 
-        // 3. Check the request using Redis.
+        // Ask Redis whether the request is allowed.
         SlidingWindowDecision decision =
-                slidingWindowService.allowRequest(
-                        bucketKey,
+                redisSlidingWindowService.allowRequest(
+                        key,
                         slidingWindowProperties.getMaxRequests(),
-                        slidingWindowProperties.getWindowMs()
-                );
+                        slidingWindowProperties.getWindowMs());
 
-        // 4. Return rate-limit information.
+        // Add rate-limit information to the response.
         response.setHeader(
                 "X-RateLimit-Limit",
-                String.valueOf(
-                        slidingWindowProperties.getMaxRequests()
-                )
-        );
+                String.valueOf(slidingWindowProperties.getMaxRequests()));
 
         response.setHeader(
                 "X-RateLimit-Remaining",
-                String.valueOf(decision.remainingRequests())
-        );
+                String.valueOf(decision.remainingRequests()));
 
-        // 5. Allow or reject the request.
         if (decision.allowed()) {
+
+            // Record an accepted Sliding Window request.
+            rateLimiterMetrics.recordSlidingWindowAllowed();
 
             filterChain.doFilter(request, response);
 
         } else {
 
-            response.setStatus(
-                    HttpStatus.TOO_MANY_REQUESTS.value()
-            );
+            // Record a rejected Sliding Window request.
+            rateLimiterMetrics.recordSlidingWindowRejected();
 
+            response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
             response.setContentType("application/json");
 
             response.setHeader(
                     "Retry-After",
-                    String.valueOf(decision.retryAfterSeconds())
-            );
+                    String.valueOf(decision.retryAfterSeconds()));
 
             response.getWriter().write(
                     "{\"error\":\"Too Many Requests\","
-                            + "\"message\":\"Sliding window rate limit exceeded. Try again later.\"}"
-            );
+                            + "\"message\":\"Rate limit exceeded. Try again later.\"}");
         }
     }
 }
