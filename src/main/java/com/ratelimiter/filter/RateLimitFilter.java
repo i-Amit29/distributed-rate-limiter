@@ -38,7 +38,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return request.getRequestURI().startsWith("/api/sliding-window/");
+
+        String requestUri = request.getRequestURI();
+
+        return requestUri.startsWith("/api/sliding-window/")
+                || requestUri.startsWith("/actuator/");
     }
 
     @Override
