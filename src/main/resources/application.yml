@@ -7,6 +7,9 @@ rate-limiter:
     max-requests: 5
     window-ms: 60000
 
+  redis:
+    failure-strategy: FAIL_CLOSED
+
   trusted-proxies:
     - "127.0.0.1"
     - "::1"

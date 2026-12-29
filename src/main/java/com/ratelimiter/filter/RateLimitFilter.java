@@ -1,10 +1,15 @@
 package com.ratelimiter.filter;
 
+import com.ratelimiter.config.RedisFailureProperties;
+import com.ratelimiter.config.RedisFailureStrategy;
 import com.ratelimiter.config.TokenBucketProperties;
 import com.ratelimiter.metrics.RateLimiterMetrics;
 import com.ratelimiter.model.RateLimitDecision;
 import com.ratelimiter.redis.RedisTokenBucketService;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -19,19 +24,25 @@ import java.io.IOException;
 @Component
 public class RateLimitFilter extends OncePerRequestFilter {
 
+    private static final Logger log =
+            LoggerFactory.getLogger(RateLimitFilter.class);
+
     private final RedisTokenBucketService redisTokenBucketService;
     private final TokenBucketProperties tokenBucketProperties;
+    private final RedisFailureProperties redisFailureProperties;
     private final ClientIpResolver clientIpResolver;
     private final RateLimiterMetrics rateLimiterMetrics;
 
     public RateLimitFilter(
             RedisTokenBucketService redisTokenBucketService,
             TokenBucketProperties tokenBucketProperties,
+            RedisFailureProperties redisFailureProperties,
             ClientIpResolver clientIpResolver,
             RateLimiterMetrics rateLimiterMetrics) {
 
         this.redisTokenBucketService = redisTokenBucketService;
         this.tokenBucketProperties = tokenBucketProperties;
+        this.redisFailureProperties = redisFailureProperties;
         this.clientIpResolver = clientIpResolver;
         this.rateLimiterMetrics = rateLimiterMetrics;
     }
@@ -52,20 +63,41 @@ public class RateLimitFilter extends OncePerRequestFilter {
             FilterChain filterChain)
             throws ServletException, IOException {
 
-        // Resolve the actual client IP using the trusted proxy configuration.
         String clientIp = clientIpResolver.resolve(request);
 
-        // Create a unique Redis bucket key for this client.
         String bucketKey = "rate_limit:" + clientIp;
 
-        // Ask Redis whether this request is allowed.
-        RateLimitDecision decision = redisTokenBucketService.allowRequest(
-                bucketKey,
-                tokenBucketProperties.getCapacity(),
-                tokenBucketProperties.getRefillRatePerSecond(),
-                1);
+        RateLimitDecision decision;
 
-        // Add rate-limit information to the HTTP response.
+        try {
+
+            decision = redisTokenBucketService.allowRequest(
+                    bucketKey,
+                    tokenBucketProperties.getCapacity(),
+                    tokenBucketProperties.getRefillRatePerSecond(),
+                    1);
+
+        } catch (DataAccessException exception) {
+
+            log.error(
+                    "Redis failure while processing Token Bucket request",
+                    exception);
+
+            rateLimiterMetrics.recordTokenBucketRedisFailure();
+
+            if (redisFailureProperties.getFailureStrategy()
+                    == RedisFailureStrategy.FAIL_OPEN) {
+
+                // Redis is unavailable, but the request may continue.
+                filterChain.doFilter(request, response);
+                return;
+            }
+
+            // FAIL_CLOSED: reject because rate limiting is unavailable.
+            writeServiceUnavailable(response);
+            return;
+        }
+
         response.setHeader(
                 "X-RateLimit-Limit",
                 String.valueOf(tokenBucketProperties.getCapacity()));
@@ -76,15 +108,12 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
         if (decision.allowed()) {
 
-            // Record an accepted Token Bucket request.
             rateLimiterMetrics.recordTokenBucketAllowed();
 
-            // Continue processing the request.
             filterChain.doFilter(request, response);
 
         } else {
 
-            // Record a rejected Token Bucket request.
             rateLimiterMetrics.recordTokenBucketRejected();
 
             response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
@@ -98,5 +127,16 @@ public class RateLimitFilter extends OncePerRequestFilter {
                     "{\"error\":\"Too Many Requests\","
                             + "\"message\":\"Rate limit exceeded. Try again later.\"}");
         }
+    }
+
+    private void writeServiceUnavailable(
+            HttpServletResponse response) throws IOException {
+
+        response.setStatus(HttpStatus.SERVICE_UNAVAILABLE.value());
+        response.setContentType("application/json");
+
+        response.getWriter().write(
+                "{\"error\":\"Service Unavailable\","
+                        + "\"message\":\"Rate limiting is temporarily unavailable.\"}");
     }
 }

@@ -14,31 +14,51 @@ public class RateLimiterMetrics {
     private final Counter slidingWindowAllowed;
     private final Counter slidingWindowRejected;
 
+    private final Counter tokenBucketRedisFailures;
+    private final Counter slidingWindowRedisFailures;
+
     public RateLimiterMetrics(MeterRegistry meterRegistry) {
 
         tokenBucketAllowed = createCounter(
-                meterRegistry, "token_bucket", "allowed");
+                meterRegistry, "rate.limiter.requests",
+                "token_bucket", "allowed");
 
         tokenBucketRejected = createCounter(
-                meterRegistry, "token_bucket", "rejected");
+                meterRegistry, "rate.limiter.requests",
+                "token_bucket", "rejected");
 
         slidingWindowAllowed = createCounter(
-                meterRegistry, "sliding_window", "allowed");
+                meterRegistry, "rate.limiter.requests",
+                "sliding_window", "allowed");
 
         slidingWindowRejected = createCounter(
-                meterRegistry, "sliding_window", "rejected");
+                meterRegistry, "rate.limiter.requests",
+                "sliding_window", "rejected");
+
+        tokenBucketRedisFailures = createCounter(
+                meterRegistry, "rate.limiter.redis.failures",
+                "token_bucket", null);
+
+        slidingWindowRedisFailures = createCounter(
+                meterRegistry, "rate.limiter.redis.failures",
+                "sliding_window", null);
     }
 
     private Counter createCounter(
             MeterRegistry meterRegistry,
+            String metricName,
             String algorithm,
             String outcome) {
 
-        return Counter.builder("rate.limiter.requests")
-                .description("Total requests processed by the rate limiter")
-                .tag("algorithm", algorithm)
-                .tag("outcome", outcome)
-                .register(meterRegistry);
+        Counter.Builder builder = Counter.builder(metricName)
+                .description("Rate limiter request and Redis failure metrics")
+                .tag("algorithm", algorithm);
+
+        if (outcome != null) {
+            builder.tag("outcome", outcome);
+        }
+
+        return builder.register(meterRegistry);
     }
 
     public void recordTokenBucketAllowed() {
@@ -55,5 +75,13 @@ public class RateLimiterMetrics {
 
     public void recordSlidingWindowRejected() {
         slidingWindowRejected.increment();
+    }
+
+    public void recordTokenBucketRedisFailure() {
+        tokenBucketRedisFailures.increment();
+    }
+
+    public void recordSlidingWindowRedisFailure() {
+        slidingWindowRedisFailures.increment();
     }
 }
