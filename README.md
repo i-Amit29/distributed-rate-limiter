@@ -1,9 +1,10 @@
-
 # Distributed Rate Limiter
+
+[![Build and Test](https://github.com/i-Amit29/distributed-rate-limiter/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/i-Amit29/distributed-rate-limiter/actions/workflows/ci.yml)
 
 A distributed rate-limiting service built with Java 21, Spring Boot, Redis, and Lua scripts. It implements Token Bucket and Sliding Window algorithms and supports multiple application instances behind an Nginx load balancer.
 
-The application uses Redis as shared storage so that rate-limit state is consistent across instances. It also includes configurable Redis failure strategies, monitoring, load testing, and Docker Compose deployment.
+The application uses Redis as shared storage so that rate-limit state is consistent across instances. It also includes configurable Redis failure strategies, monitoring, load testing, automated CI, and Docker Compose deployment.
 
 ## Architecture
 
@@ -38,6 +39,7 @@ Both application instances use the same Redis datastore, allowing requests to sh
 - **Load testing:** k6 scripts measure request throughput and latency.
 - **Containerization:** Multi-stage Docker build and Docker Compose deployment.
 - **Persistent storage:** Redis data is stored in a Docker volume with AOF persistence enabled.
+- **Continuous Integration:** GitHub Actions automatically builds the project and runs tests on pushes and pull requests targeting `main`.
 
 ## Technology Stack
 
@@ -55,6 +57,7 @@ Both application instances use the same Redis datastore, allowing requests to sh
 | Load Testing | k6 |
 | API Testing | Postman |
 | Build Tool | Maven Wrapper |
+| CI | GitHub Actions |
 | Version Control | Git, GitHub |
 
 ## Getting Started
@@ -231,21 +234,80 @@ docker compose down
 
 ## Testing
 
-Run the automated test suite using the Maven Wrapper:
+Run the automated test suite using the Maven Wrapper.
 
-Windows PowerShell:
+**Windows PowerShell:**
 
 ```powershell
 .\mvnw.cmd test
 ```
 
-Linux/macOS:
+For a clean build and full Maven verification:
+
+```powershell
+.\mvnw.cmd -B clean verify
+```
+
+**Linux/macOS:**
 
 ```bash
 ./mvnw test
 ```
 
-The project currently has **41 passing automated tests**, covering algorithms, filters, client IP resolution, metrics, Redis integration, and Redis failure handling.
+For a clean build and full verification:
+
+```bash
+./mvnw -B clean verify
+```
+
+**Redis requirement:** Redis 7 must be available at `localhost:6379` when running integration tests locally.
+
+The integration tests cover Redis-backed Token Bucket and Sliding Window operations, including concurrent requests and expiration behavior.
+
+The project has **41 passing automated tests**, covering:
+
+- Rate-limiting algorithms
+- Application context
+- Rate-limit filters
+- Client IP resolution
+- Redis failure handling
+- Metrics
+- Redis integration
+
+## Continuous Integration
+
+The project uses GitHub Actions to automate builds and tests.
+
+Workflow file:
+
+`.github/workflows/ci.yml`
+
+The workflow runs on:
+
+- Pushes to `main`
+- Pull requests targeting `main`
+- Manual workflow dispatch
+
+### CI pipeline
+
+1. Checks out the repository.
+2. Sets up Java 21 using Temurin.
+3. Caches Maven dependencies.
+4. Starts a Redis 7 service container.
+5. Waits for Redis health checks.
+6. Runs `./mvnw -B clean verify`.
+
+GitHub Actions provides a temporary Redis service container for integration tests, so the workflow does not depend on a manually running Redis instance.
+
+### Latest CI result
+
+The first successful workflow run completed on commit:
+
+`910efc2`
+
+Workflow:
+
+[Build and Test — GitHub Actions](https://github.com/i-Amit29/distributed-rate-limiter/actions)
 
 ## Load Testing
 
@@ -281,6 +343,10 @@ Detailed results and methodology are available in [`docs/load-test-results.md`](
 ```text
 distributed-rate-limiter/
 │
+├── .github/
+│   └── workflows/
+│       └── ci.yml
+│
 ├── src/
 │   ├── main/
 │   │   ├── java/com/ratelimiter/
@@ -315,7 +381,6 @@ distributed-rate-limiter/
 
 ## Future Improvements
 
-- Add automated CI/CD workflows.
 - Add application-container health checks and startup readiness conditions.
 - Add distributed tracing.
 - Expand load testing with multiple independent client identities.
@@ -326,6 +391,7 @@ distributed-rate-limiter/
 **Amit Ahirwar**
 
 Computer Science and Engineering
+
 Indian Institute of Information Technology, Kota
 
 - GitHub: https://github.com/i-Amit29
