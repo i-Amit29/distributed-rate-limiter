@@ -19,3 +19,11 @@ Thumbs.db
 
 # VS Code
 .vscode/
+
+# Vercel local configuration
+.vercel/
+
+# Local environment files
+.env*
+!.env.example
+!.env.*.example

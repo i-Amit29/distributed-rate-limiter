@@ -34,6 +34,31 @@ public class ClientIpResolver {
                 "Immediate request peer address: {}",
                 remoteAddress
         );
+        // Vercel-specific trusted proxy handling.
+        if (trustedProxyProperties.isTrustVercelProxyHeaders()) {
+
+            String realClientIp = request.getHeader("X-Real-IP");
+
+            if (!isValidIpAddress(realClientIp)) {
+
+                log.warn(
+                        "Missing or invalid X-Real-IP from Vercel. "
+                                + "Using immediate peer address: {}",
+                        remoteAddress
+                );
+
+                return remoteAddress;
+            }
+
+            String resolvedIp = realClientIp.trim();
+
+            log.info(
+                    "Resolved client IP from Vercel: {}",
+                    resolvedIp
+            );
+
+            return resolvedIp;
+        }
 
         // 2. Never trust forwarded headers from an untrusted sender.
         if (!trustedProxyProperties.isTrustedProxy(remoteAddress)) {

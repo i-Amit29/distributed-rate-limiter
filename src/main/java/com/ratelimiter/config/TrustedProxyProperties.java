@@ -12,6 +12,8 @@ public class TrustedProxyProperties {
 
     private List<String> trustedProxies = new ArrayList<>();
 
+    private boolean trustVercelProxyHeaders = false;
+
     public List<String> getTrustedProxies() {
         return trustedProxies;
     }
@@ -20,6 +22,15 @@ public class TrustedProxyProperties {
         this.trustedProxies = trustedProxies == null
                 ? new ArrayList<>()
                 : new ArrayList<>(trustedProxies);
+    }
+
+    public boolean isTrustVercelProxyHeaders() {
+        return trustVercelProxyHeaders;
+    }
+
+    public void setTrustVercelProxyHeaders(
+            boolean trustVercelProxyHeaders) {
+        this.trustVercelProxyHeaders = trustVercelProxyHeaders;
     }
 
     public boolean isTrustedProxy(String remoteAddress) {
